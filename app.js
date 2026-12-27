@@ -13,6 +13,9 @@ const chapters = [
   { title: 'Учёба', icon: 'BookOpen', accent: 'blue', tasks: [
     '1,5 часа на повторение', '1,5 часа учёбы: блок 1', '1,5 часа учёбы: блок 2',
     '1,5 часа учёбы: блок 3', '1,5 часа учёбы: блок 4'
+  ] },
+  { title: 'День английского', icon: 'Languages', accent: 'lilac', tasks: [
+    'Урок изучения грамматики'
   ] }
 ];
 const $ = id => document.getElementById(id);
@@ -57,6 +60,7 @@ const storageKey = 'week-checkpoint.v1';
 const tasks = chapters.flatMap(c => c.tasks);
 const ids = tasks.map((_, i) => i);
 const blank = () => ids.map(() => false);
+const previousTaskCount = 12;
 let today = currentWeek();
 let week = today;
 let weeks = {};
@@ -68,7 +72,14 @@ function valid(data) {
     && !Array.isArray(data.weeks) && Object.entries(data.weeks).every(([date, values]) =>
       /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(+asDate(date))
       && monday(asDate(date)) === date && Array.isArray(values)
-      && values.length === ids.length && values.every(item => typeof item === 'boolean'));
+      && (values.length === previousTaskCount || values.length === ids.length)
+      && values.every(item => typeof item === 'boolean'));
+}
+function valuesFor(date) {
+  const values = weeks[date] || blank();
+  // Keep the original totals of saved past weeks.
+  if (date === today && values.length === previousTaskCount) return [...values, false];
+  return values;
 }
 function warn(message) {
   $('error').textContent = message;
@@ -99,29 +110,33 @@ function save() {
 
 const controls = [];
 function checkbox(title, indexes, symbol, context) {
-  const group = indexes.length > 1;
+  const group = context === undefined;
   const button = create('button', 'tick ' + (group ? 'group' : 'task'));
   button.setAttribute('role', 'checkbox');
   const box = create('span', 'box');
   const mark = icon('Check');
   box.append(mark);
   button.append(box, create('span', 'label', title));
-  const count = create('span', 'count');
+  const count = group ? create('span', 'count') : null;
   if (symbol) button.append(icon(symbol));
   if (group) button.append(count);
   if (context) button.setAttribute('aria-label', context + ': ' + title);
-  button.onclick = () => toggle(indexes, title);
+  button.onclick = () => toggle(indexes, title, group);
   controls.push({ button, indexes, title, mark, count });
   return button;
 }
-function buildList() {
-  $('master').append(checkbox('Вся неделя', ids));
+function buildList(activeIds) {
+  controls.length = 0;
+  $('chapters').replaceChildren();
+  $('progress').replaceChildren();
+  $('master').replaceChildren(checkbox('Вся неделя', activeIds));
   let start = 0;
   for (const chapter of chapters) {
+    if (start === activeIds.length) break;
     const section = create('section', 'chapter');
     section.style.setProperty('--accent', 'var(--' + chapter.accent + ')');
     const heading = create('h2');
-    const indexes = ids.slice(start, start + chapter.tasks.length);
+    const indexes = activeIds.slice(start, start + chapter.tasks.length);
     heading.append(checkbox(chapter.title, indexes, chapter.icon));
     section.append(heading);
     for (const i of indexes) {
@@ -133,21 +148,22 @@ function buildList() {
   }
 }
 function render() {
-  const values = weeks[week] || blank();
+  const values = valuesFor(week);
+  if ($('progress').childElementCount !== values.length) buildList(ids.slice(0, values.length));
   const done = values.filter(Boolean).length;
   $('dates').textContent = range(week);
   $('today').hidden = week === today;
   $('next').disabled = week >= today;
   $('weekNumber').textContent = 'НЕДЕЛЯ ' + String(weekNumber(week)).padStart(2, '0');
-  $('total').textContent = 'Выполнено: ' + Math.round(done / ids.length * 100) + '%';
-  $('progress').classList.toggle('full', done === ids.length);
-  for (const i of ids) $('progress').children[i].classList.toggle('lit', i < done);
+  $('total').textContent = 'Выполнено: ' + Math.round(done / values.length * 100) + '%';
+  $('progress').classList.toggle('full', done === values.length);
+  for (const i of values.keys()) $('progress').children[i].classList.toggle('lit', i < done);
   for (const { button, indexes, title, mark, count } of controls) {
     const n = indexes.filter(i => values[i]).length;
     const state = !n ? 'false' : n === indexes.length ? 'true' : 'mixed';
     button.setAttribute('aria-checked', state);
     mark.firstElementChild.setAttribute('href', state === 'mixed' ? '#i-Minus' : '#i-Check');
-    if (indexes.length > 1) {
+    if (count) {
       count.textContent = n + ' / ' + indexes.length;
       button.setAttribute('aria-label', title + ': ' + n + ' из ' + indexes.length);
     }
@@ -166,18 +182,18 @@ function notify(message, undo) {
   $('notice').hidden = false;
   undoTimer = setTimeout(hideNotice, undo ? 6000 : 3200);
 }
-function toggle(indexes, title) {
+function toggle(indexes, title, group) {
   if (refreshDate()) return;
   if (!(week in weeks)) navigator.storage?.persist?.().catch(() => {});
   hideNotice();
-  const before = weeks[week] || blank();
+  const before = valuesFor(week);
   const next = before.slice();
   const check = indexes.some(i => !before[i]);
   for (const i of indexes) next[i] = check;
   weeks[week] = next;
   save();
   render();
-  if (indexes.length > 1) {
+  if (group) {
     const target = week;
     notify(title + ': ' + (check ? 'готово' : 'сброшено'), () => {
       weeks[target] = before;
@@ -215,8 +231,9 @@ function historyPanel() {
   for (let i = 1; i < 5; i++) dates.add(after(today, -i * 7));
   for (const date of [...dates].sort().reverse()) {
     const row = action(date === today ? 'Текущая неделя' : range(date), null, () => selectWeek(date));
-    const done = (weeks[date] || []).filter(Boolean).length;
-    row.append(create('span', 'count', done + ' / ' + ids.length));
+    const values = valuesFor(date);
+    const done = values.filter(Boolean).length;
+    row.append(create('span', 'count', done + ' / ' + values.length));
     if (date === week) row.setAttribute('aria-current', 'date');
   }
 }
@@ -315,7 +332,6 @@ window.addEventListener('storage', event => {
   render();
 });
 load();
-buildList();
 render();
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) refreshDate();

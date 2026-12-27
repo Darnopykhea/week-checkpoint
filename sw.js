@@ -1,5 +1,5 @@
 const prefix = 'week-checkpoint:';
-const version = prefix + '3';
+const version = prefix + '4';
 const assets = ['index.html', 'app.css', 'app.js', 'app.webmanifest',
   'icon-180.png', 'icon-192.png', 'icon-512.png'];
 const urls = assets.map(name => new URL(name, self.registration.scope).href);

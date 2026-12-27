@@ -15,7 +15,7 @@ const chapters = [
     '1,5 часа учёбы: блок 3', '1,5 часа учёбы: блок 4'
   ] },
   { title: 'День английского', icon: 'Languages', accent: 'lilac', tasks: [
-    'Урок изучения грамматики'
+    'Урок изучения грамматики', '25 слов за неделю'
   ] }
 ];
 const $ = id => document.getElementById(id);
@@ -60,7 +60,7 @@ const storageKey = 'week-checkpoint.v1';
 const tasks = chapters.flatMap(c => c.tasks);
 const ids = tasks.map((_, i) => i);
 const blank = () => ids.map(() => false);
-const previousTaskCount = 12;
+const minTaskCount = 12;
 let today = currentWeek();
 let week = today;
 let weeks = {};
@@ -72,13 +72,13 @@ function valid(data) {
     && !Array.isArray(data.weeks) && Object.entries(data.weeks).every(([date, values]) =>
       /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(+asDate(date))
       && monday(asDate(date)) === date && Array.isArray(values)
-      && (values.length === previousTaskCount || values.length === ids.length)
+      && values.length >= minTaskCount && values.length <= ids.length
       && values.every(item => typeof item === 'boolean'));
 }
 function valuesFor(date) {
   const values = weeks[date] || blank();
   // Keep the original totals of saved past weeks.
-  if (date === today && values.length === previousTaskCount) return [...values, false];
+  if (date === today && values.length < ids.length) return ids.map(i => values[i] ?? false);
   return values;
 }
 function warn(message) {
